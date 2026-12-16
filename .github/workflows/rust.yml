@@ -5,9 +5,10 @@
 #     rust:
 #       uses: NoXerve/NoXerve-CI/.github/workflows/rust.yml@main
 #
-# Which systems run: Linux and Windows on every push and pull request; macOS
-# too on a version tag (v*) or a run started by hand. The repositories are
-# private, and a macOS minute counts as ten, so macOS is kept for releases.
+# Which systems run: Linux, Windows and macOS on every run of a public
+# repository. A private repository pays for its minutes, and a macOS minute
+# counts as ten, so there Linux and Windows run on every push and pull
+# request, and macOS too on a version tag (v*) or a run started by hand.
 name: Rust
 
 on:
@@ -55,7 +56,7 @@ jobs:
       # One system failing should not hide the others' results.
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        os: ${{ fromJSON((!github.event.repository.private || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

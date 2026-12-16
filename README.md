@@ -2,7 +2,9 @@
 
 The shared continuous integration of the NoXerve repositories.
 
-- `.github/workflows/rust.yml`: formatting, clippy and tests for a Cargo workspace, called by each repository's own workflow. Linux and Windows run on every push and pull request; macOS runs too on a version tag (`v*`) or a run started by hand.
+- `.github/workflows/rust.yml`: formatting, clippy and tests for a Cargo workspace, called by each repository's own workflow. A public repository runs Linux, Windows and macOS on every push. A private one runs Linux and Windows on every push and pull request, and macOS too on a version tag (`v*`) or a run started by hand, because its minutes are paid and a macOS minute counts as ten.
+
+This repository holds workflow definitions only, never code. A workflow called from here runs in the calling repository and is billed to it.
 
 A repository uses it with:
 
