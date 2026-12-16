@@ -4,6 +4,11 @@ The shared continuous integration of the NoXerve repositories.
 
 - `.github/workflows/rust.yml`: formatting, clippy and tests for a Cargo workspace, called by each repository's own workflow. A public repository runs Linux, Windows and macOS on every push. A private one runs Linux and Windows on every push and pull request, and macOS too on a version tag (`v*`) or a run started by hand, because its minutes are paid and a macOS minute counts as ten.
 
+Two optional jobs run on Linux only:
+
+- `msrv`: builds and tests the workspace with the Rust release that its `Cargo.toml` names in `rust-version` (as `1.97`, tested with `1.97.0`). It fails when `Cargo.toml` names none, or when the README's MSRV badge names another release, so the badge always states a minimum that CI checks.
+- `coverage`: runs the tests under [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) and uploads the report, as lcov and HTML, as the run's `coverage-<run number>` artifact, with the share of lines covered in the run's summary. It needs no outside service. It publishes no badge: a badge that shields.io reads needs a public repository and write access to it, which NoXerve's own CI has (see its `ci.yml`).
+
 This repository holds workflow definitions only, never code. A workflow called from here runs in the calling repository and is billed to it.
 
 A repository uses it with:
@@ -15,6 +20,10 @@ jobs:
     with:
       build: true        # build the workspace before testing
       wasm-clippy: true  # also lint the libraries for wasm32-wasip2
+      msrv: true         # also build and test with Cargo.toml's rust-version
+      coverage: true     # also measure test coverage and upload the report
 ```
+
+The README badges that go with it are in NoXerve's [style guide](https://github.com/NoXerve/NoXerve/blob/master/docs/style.md#badges).
 
 Planned: integration tests across repositories, for example a service manager running services on the protocol's current master.
