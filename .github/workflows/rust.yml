@@ -1,0 +1,91 @@
+# The shared CI of the NoXerve repositories: formatting, lints and tests for a
+# Cargo workspace. Each repository calls it from its own workflow:
+#
+#   jobs:
+#     rust:
+#       uses: NoXerve/NoXerve-CI/.github/workflows/rust.yml@main
+#
+# Which systems run: Linux and Windows on every push and pull request; macOS
+# too on a version tag (v*) or a run started by hand. The repositories are
+# private, and a macOS minute counts as ten, so macOS is kept for releases.
+name: Rust
+
+on:
+  workflow_call:
+    inputs:
+      build:
+        description: Build the workspace before testing (tests that run its programs need this)
+        type: boolean
+        default: false
+      wasm-clippy:
+        description: Also run clippy on the libraries for wasm32-wasip2
+        type: boolean
+        default: false
+      timeout:
+        description: Minutes for the clippy and test job
+        type: number
+        default: 40
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  RUST_BACKTRACE: short
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  check:
+    name: Clippy and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    strategy:
+      # One system failing should not hide the others' results.
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: host
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        if: ${{ inputs.build }}
+        run: cargo build --workspace --locked
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  wasm:
+    name: Clippy (wasm32-wasip2)
+    if: ${{ inputs.wasm-clippy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wasm
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - run: cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
