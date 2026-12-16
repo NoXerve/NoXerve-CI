@@ -9,6 +9,15 @@
 # repository. A private repository pays for its minutes, and a macOS minute
 # counts as ten, so there Linux and Windows run on every push and pull
 # request, and macOS too on a version tag (v*) or a run started by hand.
+#
+# Two optional jobs run on Linux only:
+#   msrv      builds and tests the workspace with the Rust release that its
+#             Cargo.toml names in `rust-version`, so that the minimum stated
+#             there, and in the README's MSRV badge, holds;
+#   coverage  runs the tests under cargo-llvm-cov and uploads the report
+#             (lcov and HTML) as an artifact, with the total in the run's
+#             summary. Publishing a coverage badge needs write access and a
+#             public repository; see NoXerve's own ci.yml.
 name: Rust
 
 on:
@@ -20,6 +29,14 @@ on:
         default: false
       wasm-clippy:
         description: Also run clippy on the libraries for wasm32-wasip2
+        type: boolean
+        default: false
+      msrv:
+        description: Also build and test with the workspace's rust-version, on Linux
+        type: boolean
+        default: false
+      coverage:
+        description: Also measure test coverage with cargo-llvm-cov, on Linux, and upload the report
         type: boolean
         default: false
       timeout:
@@ -90,3 +107,81 @@ jobs:
           shared-key: wasm
           save-if: ${{ github.event_name != 'pull_request' }}
       - run: cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
+
+  msrv:
+    name: Minimum supported Rust
+    if: ${{ inputs.msrv }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+      # The release that Cargo.toml names, as its first patch release: the
+      # oldest that the stated minimum promises.
+      - name: Read rust-version
+        id: msrv
+        run: |
+          version="$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ -z "$version" ]; then
+            echo "::error file=Cargo.toml::no rust-version in Cargo.toml"
+            exit 1
+          fi
+          case "$version" in *.*.*) ;; *) version="$version.0" ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A README badge that names another version fails the job.
+      - name: README badge
+        run: |
+          badge="$(grep -o 'badge/MSRV-[0-9.]*' README.md | head -n 1 | sed 's|badge/MSRV-||')" || true
+          if [ -n "$badge" ] && [ "$badge.0" != "${{ steps.msrv.outputs.version }}" ] && [ "$badge" != "${{ steps.msrv.outputs.version }}" ]; then
+            echo "::error file=README.md::the MSRV badge says $badge, Cargo.toml says ${{ steps.msrv.outputs.version }}"
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: msrv
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Build
+        run: cargo build --workspace --all-targets --locked
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  coverage:
+    name: Coverage
+    if: ${{ inputs.coverage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: coverage
+          save-if: ${{ github.event_name != 'pull_request' }}
+      # show-env sets the instrumentation for plain cargo commands, so that
+      # tests that run the workspace's programs measure them too.
+      - name: Tests under coverage, and the report
+        run: |
+          source <(cargo llvm-cov show-env --export-prefix)
+          cargo llvm-cov clean --workspace
+          if [ "${{ inputs.build }}" = "true" ]; then cargo build --workspace --locked; fi
+          cargo test --workspace --locked
+          cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report --html --output-dir coverage
+          cargo llvm-cov report --json --summary-only --output-path summary.json
+          percent="$(jq -r '.data[0].totals.lines.percent' summary.json)"
+          printf '### Coverage\n\n%.1f%% of lines\n' "$percent" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.run_number }}
+          path: |
+            lcov.info
+            summary.json
+            coverage/html
+          retention-days: 30
