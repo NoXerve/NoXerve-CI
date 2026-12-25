@@ -1,0 +1,109 @@
+# Formatting, lints and tests of a private NoXerve repository, run here so that
+# the minutes are those of a public repository. Started by hand, by someone
+# with write access here:
+#
+#   gh workflow run private.yml -R NoXerve/NoXerve-CI \
+#     -f repository=NoxSystem -f ref=<commit> -f build=true -f msrv=true
+#
+# The commit must be pushed to that repository, on any branch. The token in the
+# secret PRIVATE_CHECKOUT reads those repositories and nothing else. Logs are
+# public, so a failing build shows the lines it quotes. Nothing is cached and
+# nothing is uploaded, so no build of private code is kept here.
+name: Private
+
+run-name: ${{ inputs.repository }} ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: The repository to test
+        type: choice
+        options: [NoxSystem, NoxShell, NoxIdentity, NoxSecrets]
+      ref:
+        description: The commit, branch or tag to test
+        type: string
+        required: true
+      build:
+        description: Build the workspace before testing
+        type: boolean
+        default: false
+      wasm-clippy:
+        description: Also run clippy on the libraries for wasm32-wasip2
+        type: boolean
+        default: false
+      msrv:
+        description: Also build and test with the workspace's rust-version
+        type: boolean
+        default: false
+      timeout:
+        description: Minutes for the clippy and test job
+        type: number
+        default: 60
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    uses: ./.github/workflows/rust.yml
+    with:
+      repository: NoXerve/${{ inputs.repository }}
+      ref: ${{ inputs.ref }}
+      build: ${{ inputs.build }}
+      wasm-clippy: ${{ inputs.wasm-clippy }}
+      msrv: ${{ inputs.msrv }}
+      timeout: ${{ inputs.timeout }}
+    secrets:
+      checkout-token: ${{ secrets.PRIVATE_CHECKOUT }}
+
+  # NoxShell's service as a WebAssembly component, and its deployment tests
+  # with that fresh build.
+  component:
+    name: Component (wasm32-wasip2) and deployment tests
+    if: ${{ inputs.repository == 'NoxShell' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: NoXerve/${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.PRIVATE_CHECKOUT }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - name: Build the component
+        run: cargo build --release --locked --target wasm32-wasip2 -p noxshell-service
+      - name: Deployment tests with it
+        run: cargo test --locked -p noxshell --test deployment
+        env:
+          NOXSHELL_WASM: ${{ github.workspace }}/target/wasm32-wasip2/release/noxshell_service.wasm
+
+  # NoxSecrets' browser extension, built from its lock file, when it has one.
+  browser:
+    name: Browser extension
+    if: ${{ inputs.repository == 'NoxSecrets' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: NoXerve/${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.PRIVATE_CHECKOUT }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          if [ ! -f clients/browser/package-lock.json ]; then
+            echo "No browser extension at this commit."
+            exit 0
+          fi
+          cd clients/browser
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          test -s dist/background.js && test -s dist/popup.js && test -s dist/options.js

@@ -18,6 +18,10 @@
 #             (lcov and HTML) as an artifact, with the total in the run's
 #             summary. Publishing a coverage badge needs write access and a
 #             public repository; see NoXerve's own ci.yml.
+#
+# With `repository` and `ref` it checks out and tests that repository instead
+# of the caller, as private.yml does. Such a run keeps no cache and uploads
+# nothing, because this repository is public.
 name: Rust
 
 on:
@@ -43,6 +47,18 @@ on:
         description: Minutes for the clippy and test job
         type: number
         default: 40
+      repository:
+        description: Another repository to check out and test instead of the caller (owner/name); see private.yml
+        type: string
+        default: ""
+      ref:
+        description: The commit, branch or tag of that repository
+        type: string
+        default: ""
+    secrets:
+      checkout-token:
+        description: A read-only token for that repository, when it is private
+        required: false
 
 permissions:
   contents: read
@@ -60,6 +76,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.checkout-token || github.token }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -76,10 +97,16 @@ jobs:
         os: ${{ fromJSON((!github.event.repository.private || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.checkout-token || github.token }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.repository == '' }}
         with:
           shared-key: host
           save-if: ${{ github.event_name != 'pull_request' }}
@@ -98,11 +125,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.checkout-token || github.token }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip2
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.repository == '' }}
         with:
           shared-key: wasm
           save-if: ${{ github.event_name != 'pull_request' }}
@@ -115,6 +148,11 @@ jobs:
     timeout-minutes: ${{ inputs.timeout }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.checkout-token || github.token }}
+          persist-credentials: false
       # The release that Cargo.toml names, as its first patch release: the
       # oldest that the stated minimum promises.
       - name: Read rust-version
@@ -139,6 +177,7 @@ jobs:
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
       - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.repository == '' }}
         with:
           shared-key: msrv
           save-if: ${{ github.event_name != 'pull_request' }}
@@ -149,11 +188,17 @@ jobs:
 
   coverage:
     name: Coverage
-    if: ${{ inputs.coverage }}
+    # Never for another repository: its report would be a public artifact.
+    if: ${{ inputs.coverage && inputs.repository == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.checkout-token || github.token }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
@@ -161,6 +206,7 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.repository == '' }}
         with:
           shared-key: coverage
           save-if: ${{ github.event_name != 'pull_request' }}

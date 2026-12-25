@@ -11,6 +11,8 @@ Two optional jobs run on Linux only:
 
 This repository holds workflow definitions only, never code. A workflow called from here runs in the calling repository and is billed to it.
 
+- `.github/workflows/private.yml`: the same checks for a private NoXerve repository, run here on Linux, Windows and macOS, started by hand with the repository and a commit. It checks the commit out with a read-only token kept in this repository's secrets. It keeps no cache and uploads nothing, but its logs are public like every log here, so a failing build shows the lines it quotes.
+
 A repository uses it with:
 
 ```yaml
