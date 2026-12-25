@@ -53,7 +53,7 @@ jobs:
       build: ${{ inputs.build }}
       wasm-clippy: ${{ inputs.wasm-clippy }}
       msrv: ${{ inputs.msrv }}
-      timeout: ${{ inputs.timeout }}
+      timeout: ${{ fromJSON(inputs.timeout) }}
     secrets:
       checkout-token: ${{ secrets.PRIVATE_CHECKOUT }}
 
@@ -63,7 +63,7 @@ jobs:
     name: Component (wasm32-wasip2) and deployment tests
     if: ${{ inputs.repository == 'NoxShell' }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.timeout }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout) }}
     steps:
       - uses: actions/checkout@v4
         with:
