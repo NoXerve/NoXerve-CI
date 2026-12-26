@@ -5,6 +5,9 @@
 #   gh workflow run private.yml -R NoXerve/NoXerve-CI \
 #     -f repository=NoxSystem -f ref=<commit> -f build=true -f msrv=true
 #
+# A workspace whose other crates do not build for wasm32-wasip2 names the ones
+# that do: -f wasm-crates="noxidentity-core".
+#
 # The commit must be pushed to that repository, on any branch. The token in the
 # secret PRIVATE_CHECKOUT reads those repositories and nothing else. Logs are
 # public, so a failing build shows the lines it quotes. Nothing is cached and
@@ -32,6 +35,10 @@ on:
         description: Also run clippy on the libraries for wasm32-wasip2
         type: boolean
         default: false
+      wasm-crates:
+        description: Crates to run clippy on for wasm32-wasip2, separated by spaces
+        type: string
+        default: ""
       msrv:
         description: Also build and test with the workspace's rust-version
         type: boolean
@@ -52,6 +59,7 @@ jobs:
       ref: ${{ inputs.ref }}
       build: ${{ inputs.build }}
       wasm-clippy: ${{ inputs.wasm-clippy }}
+      wasm-crates: ${{ inputs.wasm-crates }}
       msrv: ${{ inputs.msrv }}
       timeout: ${{ fromJSON(inputs.timeout) }}
     secrets:

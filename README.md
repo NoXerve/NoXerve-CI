@@ -22,6 +22,7 @@ jobs:
     with:
       build: true        # build the workspace before testing
       wasm-clippy: true  # also lint the libraries for wasm32-wasip2
+      wasm-crates: "a-core b-core"  # or lint only these crates, all their targets, for wasm32-wasip2
       msrv: true         # also build and test with Cargo.toml's rust-version
       coverage: true     # also measure test coverage and upload the report
 ```

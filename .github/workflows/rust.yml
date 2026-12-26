@@ -35,6 +35,10 @@ on:
         description: Also run clippy on the libraries for wasm32-wasip2
         type: boolean
         default: false
+      wasm-crates:
+        description: Crates to run clippy on for wasm32-wasip2, all their targets, separated by spaces, for a workspace whose other crates do not build for it
+        type: string
+        default: ""
       msrv:
         description: Also build and test with the workspace's rust-version, on Linux
         type: boolean
@@ -120,7 +124,7 @@ jobs:
 
   wasm:
     name: Clippy (wasm32-wasip2)
-    if: ${{ inputs.wasm-clippy }}
+    if: ${{ inputs.wasm-clippy || inputs.wasm-crates != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -139,7 +143,17 @@ jobs:
         with:
           shared-key: wasm
           save-if: ${{ github.event_name != 'pull_request' }}
-      - run: cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
+      - name: Clippy of the libraries
+        if: ${{ inputs.wasm-clippy }}
+        run: cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
+      - name: Clippy of the crates named
+        if: ${{ inputs.wasm-crates != '' }}
+        env:
+          CRATES: ${{ inputs.wasm-crates }}
+        run: |
+          for crate in $CRATES; do
+            cargo clippy -p "$crate" --all-targets --locked --target wasm32-wasip2 -- -D warnings
+          done
 
   msrv:
     name: Minimum supported Rust
