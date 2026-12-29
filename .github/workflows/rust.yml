@@ -76,6 +76,10 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "10"
   RUST_BACKTRACE: short
+  # GitHub's runners let a job become root through sudo with no password.
+  # Tests that need root to run what they test, such as switching users,
+  # run themselves again through sudo where this is set, and only there.
+  NOXERVE_SUDO_TESTS: "1"
 
 jobs:
   fmt:
