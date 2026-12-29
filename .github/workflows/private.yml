@@ -47,6 +47,10 @@ on:
         description: Minutes for the clippy and test job
         type: number
         default: 60
+      no-fail-fast:
+        description: Run every test file even after one fails
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,6 +66,7 @@ jobs:
       wasm-crates: ${{ inputs.wasm-crates }}
       msrv: ${{ inputs.msrv }}
       timeout: ${{ fromJSON(inputs.timeout) }}
+      no-fail-fast: ${{ inputs.no-fail-fast }}
     secrets:
       checkout-token: ${{ secrets.PRIVATE_CHECKOUT }}
 

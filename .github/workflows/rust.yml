@@ -51,6 +51,10 @@ on:
         description: Minutes for the clippy and test job
         type: number
         default: 40
+      no-fail-fast:
+        description: Run every test file even after one fails, so that a known failure does not hide the files after it
+        type: boolean
+        default: false
       repository:
         description: Another repository to check out and test instead of the caller (owner/name); see private.yml
         type: string
@@ -120,7 +124,7 @@ jobs:
         if: ${{ inputs.build }}
         run: cargo build --workspace --locked
       - name: Tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
 
   wasm:
     name: Clippy (wasm32-wasip2)
@@ -198,7 +202,7 @@ jobs:
       - name: Build
         run: cargo build --workspace --all-targets --locked
       - name: Tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
 
   coverage:
     name: Coverage
