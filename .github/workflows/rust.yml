@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       wasm-clippy:
-        description: Also run clippy on the libraries for wasm32-wasip2, only those of the crates in wasm-crates when it names some
+        description: Also run clippy on the libraries for wasm32-wasip2, or on the crates in wasm-crates when it names some
         type: boolean
         default: false
       wasm-crates:
@@ -151,27 +151,22 @@ jobs:
         with:
           shared-key: wasm
           save-if: ${{ github.event_name != 'pull_request' }}
-      # Every step here lints the crates named, when there are some, and the
-      # whole workspace only when there are none. A crate not named need not
-      # build for this target. One that embeds NoXerve's runtime library
-      # links zstd's C code, and the runner has no C library for WASI to
-      # compile it against.
-      - name: Clippy of the libraries
-        if: ${{ inputs.wasm-clippy }}
+      # One rule for what is linted here. With wasm-crates, exactly those
+      # crates, each alone and with all its targets, whether wasm-clippy is
+      # set or not. Without it, the libraries of the whole workspace. A crate
+      # not named need not build for this target. Those that embed NoXerve's
+      # runtime cannot, since that runtime runs wasm through wasmtime and
+      # their tokio features (rt-multi-thread, fs, signal) refuse any wasm
+      # target. The first of them to fail is zstd-sys, whose C code clang
+      # finds no WASI headers for, but a WASI sysroot would only move the
+      # failure on to tokio, so none is installed.
+      - name: Clippy
         env:
           CRATES: ${{ inputs.wasm-crates }}
         run: |
           if [ -z "$CRATES" ]; then
             cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
           fi
-          for crate in $CRATES; do
-            cargo clippy -p "$crate" --lib --locked --target wasm32-wasip2 -- -D warnings
-          done
-      - name: Clippy of the crates named
-        if: ${{ inputs.wasm-crates != '' }}
-        env:
-          CRATES: ${{ inputs.wasm-crates }}
-        run: |
           for crate in $CRATES; do
             cargo clippy -p "$crate" --all-targets --locked --target wasm32-wasip2 -- -D warnings
           done
