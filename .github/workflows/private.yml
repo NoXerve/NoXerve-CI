@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       wasm-clippy:
-        description: Also run clippy on the libraries for wasm32-wasip2, only those of wasm-crates when it names some
+        description: Also run clippy on the libraries for wasm32-wasip2, or on the crates in wasm-crates when it names some
         type: boolean
         default: false
       wasm-crates:
