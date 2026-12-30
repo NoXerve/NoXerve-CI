@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       wasm-clippy:
-        description: Also run clippy on the libraries for wasm32-wasip2
+        description: Also run clippy on the libraries for wasm32-wasip2, only those of the crates in wasm-crates when it names some
         type: boolean
         default: false
       wasm-crates:
@@ -151,9 +151,22 @@ jobs:
         with:
           shared-key: wasm
           save-if: ${{ github.event_name != 'pull_request' }}
+      # Every step here lints the crates named, when there are some, and the
+      # whole workspace only when there are none. A crate not named need not
+      # build for this target. One that embeds NoXerve's runtime library
+      # links zstd's C code, and the runner has no C library for WASI to
+      # compile it against.
       - name: Clippy of the libraries
         if: ${{ inputs.wasm-clippy }}
-        run: cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
+        env:
+          CRATES: ${{ inputs.wasm-crates }}
+        run: |
+          if [ -z "$CRATES" ]; then
+            cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
+          fi
+          for crate in $CRATES; do
+            cargo clippy -p "$crate" --lib --locked --target wasm32-wasip2 -- -D warnings
+          done
       - name: Clippy of the crates named
         if: ${{ inputs.wasm-crates != '' }}
         env:
