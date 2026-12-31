@@ -44,16 +44,6 @@ on:
         description: Build the workspace before testing (tests that run its programs need this)
         type: boolean
         default: false
-      # Read no more, and kept only so that callers that still pass them
-      # do not fail. The crates come from Cargo.toml, as above.
-      wasm-clippy:
-        description: Ignored. Declare the crates in Cargo.toml under [workspace.metadata.noxerve] wasm-crates
-        type: boolean
-        default: false
-      wasm-crates:
-        description: Ignored. Declare the crates in Cargo.toml under [workspace.metadata.noxerve] wasm-crates
-        type: string
-        default: ""
       msrv:
         description: Also build and test with the workspace's rust-version, on Linux
         type: boolean
@@ -168,13 +158,7 @@ jobs:
       - name: Declared crates
         id: declared
         shell: bash
-        env:
-          WASM_CLIPPY: ${{ inputs.wasm-clippy }}
-          WASM_CRATES: ${{ inputs.wasm-crates }}
         run: |
-          if [ "$WASM_CLIPPY" = "true" ] || [ -n "$WASM_CRATES" ]; then
-            echo "::notice::The inputs wasm-clippy and wasm-crates are ignored. The crates linted for wasm32-wasip2 are those of [workspace.metadata.noxerve] wasm-crates in Cargo.toml."
-          fi
           meta="$(cargo metadata --no-deps --format-version 1)"
           list="$RUNNER_TEMP/wasm-crates"
           if ! jq -r '

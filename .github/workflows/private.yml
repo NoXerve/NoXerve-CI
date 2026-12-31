@@ -32,15 +32,6 @@ on:
         description: Build the workspace before testing
         type: boolean
         default: false
-      # Kept, and ignored with a notice, until no one passes them.
-      wasm-clippy:
-        description: Ignored. The crates come from Cargo.toml's [workspace.metadata.noxerve] wasm-crates
-        type: boolean
-        default: false
-      wasm-crates:
-        description: Ignored. The crates come from Cargo.toml's [workspace.metadata.noxerve] wasm-crates
-        type: string
-        default: ""
       msrv:
         description: Also build and test with the workspace's rust-version
         type: boolean
@@ -64,8 +55,6 @@ jobs:
       repository: NoXerve/${{ inputs.repository }}
       ref: ${{ inputs.ref }}
       build: ${{ inputs.build }}
-      wasm-clippy: ${{ inputs.wasm-clippy }}
-      wasm-crates: ${{ inputs.wasm-crates }}
       msrv: ${{ inputs.msrv }}
       timeout: ${{ fromJSON(inputs.timeout) }}
       no-fail-fast: ${{ inputs.no-fail-fast }}

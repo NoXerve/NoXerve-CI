@@ -32,7 +32,7 @@ Every workspace declares, in its `Cargo.toml`, the crates that build for wasm32-
 wasm-crates = ["a-core", "b-core"]
 ```
 
-A workspace with no such crate writes `wasm-crates = []`, and runs no wasm step. A missing list, or a name that is no crate of the workspace, fails the job. The whole workspace is never linted for the target. The old inputs `wasm-clippy` and `wasm-crates` are still accepted but ignored, with a notice.
+A workspace with no such crate writes `wasm-crates = []`, and runs no wasm step. A missing list, or a name that is no crate of the workspace, fails the job. The whole workspace is never linted for the target.
 
 The README badges that go with it are in NoXerve's [style guide](https://github.com/NoXerve/NoXerve/blob/master/docs/style.md#badges).
 
