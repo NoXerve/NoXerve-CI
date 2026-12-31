@@ -19,6 +19,19 @@
 #             summary. Publishing a coverage badge needs write access and a
 #             public repository; see NoXerve's own ci.yml.
 #
+# The crates that build for wasm32-wasip2 are declared in the workspace's
+# Cargo.toml, and the wasm job lints exactly those, each alone with all its
+# targets, for that target:
+#
+#   [workspace.metadata.noxerve]
+#   wasm-crates = ["example-core", "example-logic"]
+#
+# Every workspace declares the list, and one with no such crate writes
+# wasm-crates = [] and runs no wasm step. A missing list, or a name that is
+# no crate of the workspace, fails the job. The whole workspace is never
+# linted for the target, since a crate that embeds NoXerve's runtime cannot
+# build for any wasm target.
+#
 # With `repository` and `ref` it checks out and tests that repository instead
 # of the caller, as private.yml does. Such a run keeps no cache and uploads
 # nothing, because this repository is public.
@@ -31,12 +44,14 @@ on:
         description: Build the workspace before testing (tests that run its programs need this)
         type: boolean
         default: false
+      # Read no more, and kept only so that callers that still pass them
+      # do not fail. The crates come from Cargo.toml, as above.
       wasm-clippy:
-        description: Also run clippy on the libraries for wasm32-wasip2, or on the crates in wasm-crates when it names some
+        description: Ignored. Declare the crates in Cargo.toml under [workspace.metadata.noxerve] wasm-crates
         type: boolean
         default: false
       wasm-crates:
-        description: Crates to run clippy on for wasm32-wasip2, all their targets, separated by spaces, for a workspace whose other crates do not build for it
+        description: Ignored. Declare the crates in Cargo.toml under [workspace.metadata.noxerve] wasm-crates
         type: string
         default: ""
       msrv:
@@ -132,7 +147,6 @@ jobs:
 
   wasm:
     name: Clippy (wasm32-wasip2)
-    if: ${{ inputs.wasm-clippy || inputs.wasm-crates != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -142,34 +156,74 @@ jobs:
           ref: ${{ inputs.ref }}
           token: ${{ secrets.checkout-token || github.token }}
           persist-credentials: false
+      # One rule for what is linted here. The crates that the workspace's
+      # Cargo.toml lists in [workspace.metadata.noxerve] wasm-crates, and no
+      # others. A crate not named need not build for this target. Those
+      # that embed NoXerve's runtime cannot, since that runtime runs wasm
+      # through wasmtime and their tokio features (rt-multi-thread, fs,
+      # signal) refuse any wasm target. Reading the list needs no
+      # dependency, so the runner's own cargo reads it. A missing list, a
+      # name that is no crate of the workspace or any failed command fails
+      # the job. A workspace with nothing to lint writes wasm-crates = [].
+      - name: Declared crates
+        id: declared
+        shell: bash
+        env:
+          WASM_CLIPPY: ${{ inputs.wasm-clippy }}
+          WASM_CRATES: ${{ inputs.wasm-crates }}
+        run: |
+          if [ "$WASM_CLIPPY" = "true" ] || [ -n "$WASM_CRATES" ]; then
+            echo "::notice::The inputs wasm-clippy and wasm-crates are ignored. The crates linted for wasm32-wasip2 are those of [workspace.metadata.noxerve] wasm-crates in Cargo.toml."
+          fi
+          meta="$(cargo metadata --no-deps --format-version 1)"
+          list="$RUNNER_TEMP/wasm-crates"
+          if ! jq -r '
+            .workspace_members as $members
+            | [.packages[] | .id as $id | select(any($members[]; . == $id)) | .name] as $names
+            | .metadata.noxerve."wasm-crates" as $declared
+            | if $declared == null then
+                error("Cargo.toml has no [workspace.metadata.noxerve] wasm-crates. A workspace with no crate to lint for wasm32-wasip2 writes wasm-crates = [].")
+              elif ($declared | type) != "array" or any($declared[]; type != "string") then
+                error("[workspace.metadata.noxerve] wasm-crates in Cargo.toml is not a list of crate names.")
+              else
+                [$declared[] | . as $crate | select(any($names[]; . == $crate) | not)] as $unknown
+                | if $unknown != [] then
+                    error("[workspace.metadata.noxerve] wasm-crates in Cargo.toml names what is no crate of the workspace, " + ($unknown | join(", ")) + ".")
+                  else
+                    $declared[]
+                  end
+              end
+          ' <<<"$meta" > "$list" 2> "$RUNNER_TEMP/wasm-crates.err"; then
+            echo "::error file=Cargo.toml::$(sed 's/^jq: error ([^)]*): //' "$RUNNER_TEMP/wasm-crates.err")"
+            exit 1
+          fi
+          if [ -s "$list" ]; then
+            echo "Declared for wasm32-wasip2"
+            sed 's/^/  /' "$list"
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Cargo.toml declares wasm-crates = [], so no crate is linted for wasm32-wasip2."
+            echo "any=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: ${{ steps.declared.outputs.any == 'true' }}
         with:
           targets: wasm32-wasip2
           components: clippy
       - uses: Swatinem/rust-cache@v2
-        if: ${{ inputs.repository == '' }}
+        if: ${{ steps.declared.outputs.any == 'true' && inputs.repository == '' }}
         with:
           shared-key: wasm
           save-if: ${{ github.event_name != 'pull_request' }}
-      # One rule for what is linted here. With wasm-crates, exactly those
-      # crates, each alone and with all its targets, whether wasm-clippy is
-      # set or not. Without it, the libraries of the whole workspace. A crate
-      # not named need not build for this target. Those that embed NoXerve's
-      # runtime cannot, since that runtime runs wasm through wasmtime and
-      # their tokio features (rt-multi-thread, fs, signal) refuse any wasm
-      # target. The first of them to fail is zstd-sys, whose C code clang
-      # finds no WASI headers for, but a WASI sysroot would only move the
-      # failure on to tokio, so none is installed.
+      # Each crate alone, so that a feature another crate turns on cannot
+      # hide one that this crate needs and does not ask for.
       - name: Clippy
-        env:
-          CRATES: ${{ inputs.wasm-crates }}
+        if: ${{ steps.declared.outputs.any == 'true' }}
+        shell: bash
         run: |
-          if [ -z "$CRATES" ]; then
-            cargo clippy --workspace --lib --locked --target wasm32-wasip2 -- -D warnings
-          fi
-          for crate in $CRATES; do
-            cargo clippy -p "$crate" --all-targets --locked --target wasm32-wasip2 -- -D warnings
-          done
+          while IFS= read -r crate; do
+            cargo clippy -p "$crate" --all-targets --locked --target wasm32-wasip2 -- -D warnings < /dev/null
+          done < "$RUNNER_TEMP/wasm-crates"
 
   msrv:
     name: Minimum supported Rust

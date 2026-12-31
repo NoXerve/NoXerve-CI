@@ -5,8 +5,9 @@
 #   gh workflow run private.yml -R NoXerve/NoXerve-CI \
 #     -f repository=NoxSystem -f ref=<commit> -f build=true -f msrv=true
 #
-# A workspace whose other crates do not build for wasm32-wasip2 names the ones
-# that do: -f wasm-crates="noxidentity-core".
+# The crates linted for wasm32-wasip2 are those that the repository's
+# Cargo.toml declares in [workspace.metadata.noxerve] wasm-crates, as in
+# rust.yml, so a run needs no list of them.
 #
 # The commit must be pushed to that repository, on any branch. The token in the
 # secret PRIVATE_CHECKOUT reads those repositories and nothing else. Logs are
@@ -31,12 +32,13 @@ on:
         description: Build the workspace before testing
         type: boolean
         default: false
+      # Kept, and ignored with a notice, until no one passes them.
       wasm-clippy:
-        description: Also run clippy on the libraries for wasm32-wasip2, or on the crates in wasm-crates when it names some
+        description: Ignored. The crates come from Cargo.toml's [workspace.metadata.noxerve] wasm-crates
         type: boolean
         default: false
       wasm-crates:
-        description: Crates to run clippy on for wasm32-wasip2, separated by spaces
+        description: Ignored. The crates come from Cargo.toml's [workspace.metadata.noxerve] wasm-crates
         type: string
         default: ""
       msrv:
