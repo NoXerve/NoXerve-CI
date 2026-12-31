@@ -21,11 +21,18 @@ jobs:
     uses: NoXerve/NoXerve-CI/.github/workflows/rust.yml@main
     with:
       build: true        # build the workspace before testing
-      wasm-clippy: true  # also lint the libraries for wasm32-wasip2, or wasm-crates if it names some
-      wasm-crates: "a-core b-core"  # or lint only these crates, all their targets, for wasm32-wasip2
       msrv: true         # also build and test with Cargo.toml's rust-version
       coverage: true     # also measure test coverage and upload the report
 ```
+
+Every workspace declares, in its `Cargo.toml`, the crates that build for wasm32-wasip2, and the `wasm` job lints exactly those, each alone with all its targets:
+
+```toml
+[workspace.metadata.noxerve]
+wasm-crates = ["a-core", "b-core"]
+```
+
+A workspace with no such crate writes `wasm-crates = []`, and runs no wasm step. A missing list, or a name that is no crate of the workspace, fails the job. The whole workspace is never linted for the target. The old inputs `wasm-clippy` and `wasm-crates` are still accepted but ignored, with a notice.
 
 The README badges that go with it are in NoXerve's [style guide](https://github.com/NoXerve/NoXerve/blob/master/docs/style.md#badges).
 
