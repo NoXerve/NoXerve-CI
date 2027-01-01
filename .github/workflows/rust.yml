@@ -13,7 +13,8 @@
 # Two optional jobs run on Linux only:
 #   msrv      builds and tests the workspace with the Rust release that its
 #             Cargo.toml names in `rust-version`, so that the minimum stated
-#             there, and in the README's MSRV badge, holds;
+#             there, and in the README's MSRV badge, holds, in three shares
+#             side by side, each running every third test by exact name;
 #   coverage  runs the tests under cargo-llvm-cov and uploads the report
 #             (lcov and HTML) as an artifact, with the total in the run's
 #             summary. Publishing a coverage badge needs write access and a
@@ -209,11 +210,19 @@ jobs:
             cargo clippy -p "$crate" --all-targets --locked --target wasm32-wasip2 -- -D warnings < /dev/null
           done < "$RUNNER_TEMP/wasm-crates"
 
+  # One run of every test with the oldest release can take longer than a
+  # job may, so the tests run in shares side by side. Each share builds the
+  # same test programs and runs every third of their tests, in the order
+  # that the programs list them one after the other.
   msrv:
-    name: Minimum supported Rust
+    name: Minimum supported Rust, share ${{ matrix.share }} of 3
     if: ${{ inputs.msrv }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -248,11 +257,36 @@ jobs:
         if: ${{ inputs.repository == '' }}
         with:
           shared-key: msrv
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && matrix.share == 1 }}
       - name: Build
         run: cargo build --workspace --all-targets --locked
-      - name: Tests
-        run: cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
+      # The tests' names, as the test programs list them one after the
+      # other; then the tests of this share, by their exact names, which
+      # every program takes as filters. A name that two programs list runs
+      # in both. Doc tests take no such filter by the name they list, so
+      # the first share runs them all.
+      - name: Tests, this share
+        shell: bash
+        env:
+          SHARE: ${{ matrix.share }}
+          SHARES: 3
+          NO_FAIL_FAST: ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
+        run: |
+          cargo test --workspace --locked --tests -- --list --format terse > listed.txt
+          mapfile -t tests < <(sed -n 's/: test$//p' listed.txt \
+            | awk -v share="$SHARE" -v shares="$SHARES" '(NR - 1) % shares == share - 1')
+          echo "${#tests[@]} of $(grep -c ': test$' listed.txt) tests"
+          failed=0
+          if [ "${#tests[@]}" -gt 0 ]; then
+            # shellcheck disable=SC2086
+            cargo test --workspace --locked $NO_FAIL_FAST --tests -- --exact "${tests[@]}" || failed=1
+          fi
+          libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
+          if [ "$SHARE" = 1 ] && [ "$libs" -gt 0 ]; then
+            # shellcheck disable=SC2086
+            cargo test --workspace --locked $NO_FAIL_FAST --doc || failed=1
+          fi
+          exit "$failed"
 
   coverage:
     name: Coverage
