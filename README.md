@@ -6,7 +6,7 @@ The shared continuous integration of the NoXerve repositories.
 
 Two optional jobs run on Linux only:
 
-- `msrv`: builds and tests the workspace with the Rust release that its `Cargo.toml` names in `rust-version` (as `1.97`, tested with `1.97.0`). It fails when `Cargo.toml` names none, or when the README's MSRV badge names another release, so the badge always states a minimum that CI checks.
+- `msrv`: builds and tests the workspace with the Rust release that its `Cargo.toml` names in `rust-version` (as `1.97`, tested with `1.97.0`). It fails when `Cargo.toml` names none, or when the README's MSRV badge names another release, so the badge always states a minimum that CI checks. The tests run in three shares side by side, each building the test programs and running every third test by its exact name, so no share takes as long as one run of them all.
 - `coverage`: runs the tests under [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) and uploads the report, as lcov and HTML, as the run's `coverage-<run number>` artifact, with the share of lines covered in the run's summary. It needs no outside service. It publishes no badge: a badge that shields.io reads needs a public repository and write access to it, which NoXerve's own CI has (see its `ci.yml`).
 
 This repository holds workflow definitions only, never code. A workflow called from here runs in the calling repository and is billed to it.
