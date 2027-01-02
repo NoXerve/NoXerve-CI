@@ -1,11 +1,19 @@
-# One share of a workspace's tests, the one rule by which both the clippy and
-# test job and the msrv job split them. It lists the tests' names as the test
-# programs give them one after the other, and runs every n-th of them, from
-# the share's own, by their exact names, which every program takes as
-# filters. A name that two programs list runs in both. Doc tests take no
-# such filter by the name they list, so the first share runs them all.
+# One share of a workspace's tests, the one rule by which both the test job
+# and the msrv job split them. It lists the tests' names as the test programs
+# give them, and split.py assigns them to shares longest first, each to the
+# share whose total is least so far, by the seconds the tested repository
+# commits in its weights file, a test it does not name counting as the
+# median. So a split depends only on the names and that file, never on an
+# earlier run. Each share runs its tests by their exact names, which every
+# program takes as filters, a name that two programs list running in both.
+# Doc tests take no such filter, and run in a job of their own.
+#
+# With `weigh`, the share instead runs each of its tests alone and prints
+# the seconds each took, as lines of the weights file, in the log and the
+# run's summary, for the repository to commit. Nothing reads them back at
+# CI time.
 name: Tests, one share
-description: Runs one share of a Cargo workspace's tests by their exact names.
+description: Runs one share of a Cargo workspace's tests by their exact names, longest first by committed weights.
 inputs:
   share:
     description: This share's number, from 1.
@@ -17,6 +25,14 @@ inputs:
     description: Whether a failing test program stops the ones after it.
     required: false
     default: "false"
+  weights:
+    description: The tested repository's weights file, each line a test's seconds and its name.
+    required: false
+    default: .config/test-weights
+  weigh:
+    description: Whether to run each test of the share alone and print its seconds, instead.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -25,20 +41,39 @@ runs:
       env:
         SHARE: ${{ inputs.share }}
         SHARES: ${{ inputs.shares }}
+        WEIGHTS: ${{ inputs.weights }}
+        WEIGH: ${{ inputs.weigh }}
+        SPLIT: ${{ github.action_path }}/split.py
         NO_FAIL_FAST: ${{ inputs.no-fail-fast == 'true' && '--no-fail-fast' || '' }}
       run: |
         cargo test --workspace --locked --tests -- --list --format terse > listed.txt
-        mapfile -t tests < <(sed -n 's/: test$//p' listed.txt \
-          | awk -v share="$SHARE" -v shares="$SHARES" '(NR - 1) % shares == share - 1')
-        echo "${#tests[@]} of $(grep -c ': test$' listed.txt) tests"
+        sed -n 's/: test$//p' listed.txt > names.txt
+        mapfile -t tests < <(python3 "$SPLIT" names.txt "$WEIGHTS" "$SHARE" "$SHARES")
         failed=0
-        if [ "${#tests[@]}" -gt 0 ]; then
+        if [ "$WEIGH" = true ]; then
+          weighed="$RUNNER_TEMP/weights"
+          : > "$weighed"
+          for test in "${tests[@]}"; do
+            start="$(date +%s.%N)"
+            cargo test --workspace --locked --tests -- --exact "$test" > "$RUNNER_TEMP/one.log" 2>&1 || {
+              failed=1
+              cat "$RUNNER_TEMP/one.log"
+            }
+            end="$(date +%s.%N)"
+            awk -v s="$start" -v e="$end" -v t="$test" 'BEGIN { printf "%.1f %s\n", e - s, t }' >> "$weighed"
+          done
+          echo "::group::Weights of share $SHARE of $SHARES"
+          cat "$weighed"
+          echo "::endgroup::"
+          {
+            echo "### Weights, share $SHARE of $SHARES"
+            echo
+            echo '```'
+            cat "$weighed"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        elif [ "${#tests[@]}" -gt 0 ]; then
           # shellcheck disable=SC2086
           cargo test --workspace --locked $NO_FAIL_FAST --tests -- --exact "${tests[@]}" || failed=1
-        fi
-        libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
-        if [ "$SHARE" = 1 ] && [ "$libs" -gt 0 ]; then
-          # shellcheck disable=SC2086
-          cargo test --workspace --locked $NO_FAIL_FAST --doc || failed=1
         fi
         exit "$failed"
