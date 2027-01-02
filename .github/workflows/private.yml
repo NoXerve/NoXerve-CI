@@ -45,9 +45,13 @@ on:
         type: boolean
         default: false
       shares:
-        description: Shares the Linux clippy and test job runs its tests in
+        description: Shares the Linux test job runs its tests in
         type: number
         default: 1
+      weigh:
+        description: Time each test alone in its share and print the weights file, instead of testing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,6 +67,7 @@ jobs:
       timeout: ${{ fromJSON(inputs.timeout) }}
       no-fail-fast: ${{ inputs.no-fail-fast }}
       shares: ${{ fromJSON(inputs.shares) }}
+      weigh: ${{ inputs.weigh }}
     secrets:
       checkout-token: ${{ secrets.PRIVATE_CHECKOUT }}
 
