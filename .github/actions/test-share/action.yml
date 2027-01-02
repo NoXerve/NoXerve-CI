@@ -60,7 +60,9 @@ runs:
               cat "$RUNNER_TEMP/one.log"
             }
             end="$(date +%s.%N)"
-            awk -v s="$start" -v e="$end" -v t="$test" 'BEGIN { printf "%.1f %s\n", e - s, t }' >> "$weighed"
+            # Each line as it is measured, so a share that runs out of time
+            # still shows what it weighed.
+            awk -v s="$start" -v e="$end" -v t="$test" 'BEGIN { printf "%.1f %s\n", e - s, t }' | tee -a "$weighed"
           done
           echo "::group::Weights of share $SHARE of $SHARES"
           cat "$weighed"
