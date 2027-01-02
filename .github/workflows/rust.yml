@@ -10,6 +10,12 @@
 # counts as ten, so there Linux and Windows run on every push and pull
 # request, and macOS too on a version tag (v*) or a run started by hand.
 #
+# With `shares` above 1, the Linux leg of the clippy and test job runs its
+# tests in that many shares side by side, as the msrv job does, each building
+# the workspace and running its share of the tests by exact name, so a
+# workspace whose tests outgrow one job's time splits them instead of asking
+# for more. Windows and macOS run them all in one job.
+#
 # Two optional jobs run on Linux only:
 #   msrv      builds and tests the workspace with the Rust release that its
 #             Cargo.toml names in `rust-version`, so that the minimum stated
@@ -61,6 +67,10 @@ on:
         description: Run every test file even after one fails, so that a known failure does not hide the files after it
         type: boolean
         default: false
+      shares:
+        description: Shares the Linux leg of the clippy and test job runs its tests in, side by side, each by exact name
+        type: number
+        default: 1
       repository:
         description: Another repository to check out and test instead of the caller (owner/name); see private.yml
         type: string
@@ -104,15 +114,39 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all --check
 
+  # The legs of the clippy and test job, one for each system, and on Linux
+  # one for each share of its tests.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      legs: ${{ steps.legs.outputs.legs }}
+    steps:
+      - id: legs
+        env:
+          SYSTEMS: ${{ (!github.event.repository.private || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]' }}
+          SHARES: ${{ inputs.shares }}
+        run: |
+          case "$SHARES" in
+            ''|*[!0-9]*|0) echo "::error::shares must be a whole number from 1, not '$SHARES'"; exit 1 ;;
+          esac
+          legs="$(jq -cn --argjson systems "$SYSTEMS" --argjson shares "$SHARES" \
+            '[$systems[] as $os | if $os == "ubuntu-latest"
+              then range(1; $shares + 1) as $share | {os: $os, share: $share, shares: $shares}
+              else {os: $os, share: 1, shares: 1} end]')"
+          echo "legs=$legs" >> "$GITHUB_OUTPUT"
+
   check:
-    name: Clippy and tests (${{ matrix.os }})
+    name: Clippy and tests (${{ matrix.os }}${{ matrix.shares > 1 && format(', share {0} of {1}', matrix.share, matrix.shares) || '' }})
+    needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.timeout }}
     strategy:
       # One system failing should not hide the others' results.
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((!github.event.repository.private || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        include: ${{ fromJSON(needs.plan.outputs.legs) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,14 +161,41 @@ jobs:
         if: ${{ inputs.repository == '' }}
         with:
           shared-key: host
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.event_name != 'pull_request' && matrix.share == 1 }}
+      # Clippy reads the same code in every share, so the first runs it.
       - name: Clippy
+        if: ${{ matrix.share == 1 }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
         if: ${{ inputs.build }}
         run: cargo build --workspace --locked
       - name: Tests
+        if: ${{ matrix.shares == 1 }}
         run: cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
+      # The same split as the msrv job's, below.
+      - name: Tests, this share
+        if: ${{ matrix.shares > 1 }}
+        shell: bash
+        env:
+          SHARE: ${{ matrix.share }}
+          SHARES: ${{ matrix.shares }}
+          NO_FAIL_FAST: ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
+        run: |
+          cargo test --workspace --locked --tests -- --list --format terse > listed.txt
+          mapfile -t tests < <(sed -n 's/: test$//p' listed.txt \
+            | awk -v share="$SHARE" -v shares="$SHARES" '(NR - 1) % shares == share - 1')
+          echo "${#tests[@]} of $(grep -c ': test$' listed.txt) tests"
+          failed=0
+          if [ "${#tests[@]}" -gt 0 ]; then
+            # shellcheck disable=SC2086
+            cargo test --workspace --locked $NO_FAIL_FAST --tests -- --exact "${tests[@]}" || failed=1
+          fi
+          libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
+          if [ "$SHARE" = 1 ] && [ "$libs" -gt 0 ]; then
+            # shellcheck disable=SC2086
+            cargo test --workspace --locked $NO_FAIL_FAST --doc || failed=1
+          fi
+          exit "$failed"
 
   wasm:
     name: Clippy (wasm32-wasip2)

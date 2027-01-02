@@ -4,6 +4,8 @@ The shared continuous integration of the NoXerve repositories.
 
 - `.github/workflows/rust.yml`: formatting, clippy and tests for a Cargo workspace, called by each repository's own workflow. A public repository runs Linux, Windows and macOS on every push. A private one runs Linux and Windows on every push and pull request, and macOS too on a version tag (`v*`) or a run started by hand, because its minutes are paid and a macOS minute counts as ten.
 
+With `shares: 3`, the Linux leg of the clippy and test job runs its tests in three shares side by side, by the msrv job's rule below, for a workspace whose tests outgrow one job's time. Windows and macOS run them all in one job, and the first share alone runs clippy and the doc tests.
+
 Two optional jobs run on Linux only:
 
 - `msrv`: builds and tests the workspace with the Rust release that its `Cargo.toml` names in `rust-version` (as `1.97`, tested with `1.97.0`). It fails when `Cargo.toml` names none, or when the README's MSRV badge names another release, so the badge always states a minimum that CI checks. The tests run in three shares side by side, each building the test programs and running every third test by its exact name, so no share takes as long as one run of them all.
