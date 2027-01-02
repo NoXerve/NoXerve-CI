@@ -172,30 +172,16 @@ jobs:
       - name: Tests
         if: ${{ matrix.shares == 1 }}
         run: cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
-      # The same split as the msrv job's, below.
+      # The tests of this share, by the rule of the shared action, which the
+      # msrv job uses too. It is pinned by commit, as a workflow called from
+      # another repository checks out that one and not this.
       - name: Tests, this share
         if: ${{ matrix.shares > 1 }}
-        shell: bash
-        env:
-          SHARE: ${{ matrix.share }}
-          SHARES: ${{ matrix.shares }}
-          NO_FAIL_FAST: ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
-        run: |
-          cargo test --workspace --locked --tests -- --list --format terse > listed.txt
-          mapfile -t tests < <(sed -n 's/: test$//p' listed.txt \
-            | awk -v share="$SHARE" -v shares="$SHARES" '(NR - 1) % shares == share - 1')
-          echo "${#tests[@]} of $(grep -c ': test$' listed.txt) tests"
-          failed=0
-          if [ "${#tests[@]}" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --tests -- --exact "${tests[@]}" || failed=1
-          fi
-          libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
-          if [ "$SHARE" = 1 ] && [ "$libs" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --doc || failed=1
-          fi
-          exit "$failed"
+        uses: NoXerve/NoXerve-CI/.github/actions/test-share@fac5fb771c694c3f8bccc24627ff44332ae92ef6
+        with:
+          share: ${{ matrix.share }}
+          shares: ${{ matrix.shares }}
+          no-fail-fast: ${{ inputs.no-fail-fast }}
 
   wasm:
     name: Clippy (wasm32-wasip2)
@@ -321,33 +307,14 @@ jobs:
           save-if: ${{ github.event_name != 'pull_request' && matrix.share == 1 }}
       - name: Build
         run: cargo build --workspace --all-targets --locked
-      # The tests' names, as the test programs list them one after the
-      # other; then the tests of this share, by their exact names, which
-      # every program takes as filters. A name that two programs list runs
-      # in both. Doc tests take no such filter by the name they list, so
-      # the first share runs them all.
+      # The tests of this share, by the rule of the shared action, as the
+      # clippy and test job runs its shares.
       - name: Tests, this share
-        shell: bash
-        env:
-          SHARE: ${{ matrix.share }}
-          SHARES: 3
-          NO_FAIL_FAST: ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
-        run: |
-          cargo test --workspace --locked --tests -- --list --format terse > listed.txt
-          mapfile -t tests < <(sed -n 's/: test$//p' listed.txt \
-            | awk -v share="$SHARE" -v shares="$SHARES" '(NR - 1) % shares == share - 1')
-          echo "${#tests[@]} of $(grep -c ': test$' listed.txt) tests"
-          failed=0
-          if [ "${#tests[@]}" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --tests -- --exact "${tests[@]}" || failed=1
-          fi
-          libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
-          if [ "$SHARE" = 1 ] && [ "$libs" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --doc || failed=1
-          fi
-          exit "$failed"
+        uses: NoXerve/NoXerve-CI/.github/actions/test-share@fac5fb771c694c3f8bccc24627ff44332ae92ef6
+        with:
+          share: ${{ matrix.share }}
+          shares: 3
+          no-fail-fast: ${{ inputs.no-fail-fast }}
 
   coverage:
     name: Coverage
