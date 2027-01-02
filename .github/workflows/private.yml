@@ -49,7 +49,7 @@ on:
         type: number
         default: 1
       weigh:
-        description: Time each test alone in its share and print the weights file, instead of testing
+        description: Time each test alone in its share and print the weights file, instead of testing, with shares above 1
         type: boolean
         default: false
 
