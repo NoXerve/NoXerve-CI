@@ -4,7 +4,7 @@ The shared continuous integration of the NoXerve repositories.
 
 - `.github/workflows/rust.yml`: formatting, clippy and tests for a Cargo workspace, called by each repository's own workflow. A public repository runs Linux, Windows and macOS on every push. A private one runs Linux and Windows on every push and pull request, and macOS too on a version tag (`v*`) or a run started by hand, because its minutes are paid and a macOS minute counts as ten.
 
-With `shares: 3`, the Linux leg of the clippy and test job runs its tests in three shares side by side, by the msrv job's rule below, for a workspace whose tests outgrow one job's time. Windows and macOS run them all in one job, and the first share alone runs clippy and the doc tests.
+With `shares: 3`, the Linux leg of the clippy and test job runs its tests in three shares side by side, by the msrv job's rule below, for a workspace whose tests outgrow one job's time. Windows and macOS run them all in one job, and the first share alone runs clippy and the doc tests. Both jobs run a share by one composite action, `.github/actions/test-share`, which `rust.yml` pins by commit, so a change to the rule is a new commit of the action and a new pin.
 
 Two optional jobs run on Linux only:
 

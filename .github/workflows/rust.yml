@@ -10,17 +10,24 @@
 # counts as ten, so there Linux and Windows run on every push and pull
 # request, and macOS too on a version tag (v*) or a run started by hand.
 #
-# With `shares` above 1, the Linux leg of the clippy and test job runs its
-# tests in that many shares side by side, as the msrv job does, each building
-# the workspace and running its share of the tests by exact name, so a
-# workspace whose tests outgrow one job's time splits them instead of asking
-# for more. Windows and macOS run them all in one job.
+# Clippy runs in a job of its own on each system, as fmt does. With `shares`
+# above 1, the Linux leg of the test job runs its tests in that many shares
+# side by side, as the msrv job does, each building the workspace and running
+# its share of the tests by exact name, and the doc tests run in a job of
+# their own, so a workspace whose tests outgrow one job's time splits them
+# instead of asking for more. Windows and macOS run them all in one job.
+# Shares are assigned longest first by the seconds that the workspace's
+# .config/test-weights names, one line for each test, its seconds and its
+# name, a test it does not name counting as the median. A run with `weigh`
+# times each test alone in its share and prints those lines for the
+# repository to commit, so a split never depends on what ran before.
 #
 # Two optional jobs run on Linux only:
 #   msrv      builds and tests the workspace with the Rust release that its
 #             Cargo.toml names in `rust-version`, so that the minimum stated
 #             there, and in the README's MSRV badge, holds, in three shares
-#             side by side, each running every third test by exact name;
+#             side by side by the same weights, and its doc tests beside
+#             them;
 #   coverage  runs the tests under cargo-llvm-cov and uploads the report
 #             (lcov and HTML) as an artifact, with the total in the run's
 #             summary. Publishing a coverage badge needs write access and a
@@ -68,9 +75,13 @@ on:
         type: boolean
         default: false
       shares:
-        description: Shares the Linux leg of the clippy and test job runs its tests in, side by side, each by exact name
+        description: Shares the Linux leg of the test job runs its tests in, side by side, each by exact name
         type: number
         default: 1
+      weigh:
+        description: Time each test alone in its share and print the weights file, for the repository to commit, instead of testing, with shares above 1
+        type: boolean
+        default: false
       repository:
         description: Another repository to check out and test instead of the caller (owner/name); see private.yml
         type: string
@@ -114,31 +125,96 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all --check
 
-  # The legs of the clippy and test job, one for each system, and on Linux
-  # one for each share of its tests.
+  # The systems, and the legs of the test job, one for each system, and on
+  # Linux one for each share of its tests.
   plan:
     name: Plan
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      systems: ${{ steps.legs.outputs.systems }}
       legs: ${{ steps.legs.outputs.legs }}
     steps:
       - id: legs
         env:
           SYSTEMS: ${{ (!github.event.repository.private || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]' }}
           SHARES: ${{ inputs.shares }}
+          WEIGH: ${{ inputs.weigh }}
         run: |
+          # Weighing times the Linux shares alone.
+          if [ "$WEIGH" = true ]; then SYSTEMS='["ubuntu-latest"]'; fi
           case "$SHARES" in
             ''|*[!0-9]*|0) echo "::error::shares must be a whole number from 1, not '$SHARES'"; exit 1 ;;
           esac
+          # The shared action weighs, and it runs only where the tests run
+          # in shares, so weighing in one would time nothing.
+          if [ "$WEIGH" = true ] && [ "$SHARES" -lt 2 ]; then
+            echo "::error::weigh times the tests of each share, so it needs shares above 1, not $SHARES"
+            exit 1
+          fi
           legs="$(jq -cn --argjson systems "$SYSTEMS" --argjson shares "$SHARES" \
             '[$systems[] as $os | if $os == "ubuntu-latest"
               then range(1; $shares + 1) as $share | {os: $os, share: $share, shares: $shares}
               else {os: $os, share: 1, shares: 1} end]')"
           echo "legs=$legs" >> "$GITHUB_OUTPUT"
+          echo "systems=$(jq -c . <<<"$SYSTEMS")" >> "$GITHUB_OUTPUT"
+
+  clippy:
+    name: Clippy (${{ matrix.os }})
+    needs: plan
+    if: ${{ !inputs.weigh }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.systems) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.checkout-token || github.token }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.repository == '' }}
+        with:
+          shared-key: clippy
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # The doc tests, where the Linux tests run in shares, as they take no
+  # filter by the names they list.
+  doc:
+    name: Doc tests
+    if: ${{ inputs.shares > 1 && !inputs.weigh }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.checkout-token || github.token }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        if: ${{ inputs.repository == '' }}
+        with:
+          shared-key: host
+          save-if: false
+      - name: Doc tests
+        run: |
+          libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
+          if [ "$libs" -gt 0 ]; then
+            cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }} --doc
+          fi
 
   check:
-    name: Clippy and tests (${{ matrix.os }}${{ matrix.shares > 1 && format(', share {0} of {1}', matrix.share, matrix.shares) || '' }})
+    name: Tests (${{ matrix.os }}${{ matrix.shares > 1 && format(', share {0} of {1}', matrix.share, matrix.shares) || '' }})
     needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.timeout }}
@@ -155,47 +231,28 @@ jobs:
           token: ${{ secrets.checkout-token || github.token }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
       - uses: Swatinem/rust-cache@v2
         if: ${{ inputs.repository == '' }}
         with:
           shared-key: host
           save-if: ${{ github.event_name != 'pull_request' && matrix.share == 1 }}
-      # Clippy reads the same code in every share, so the first runs it.
-      - name: Clippy
-        if: ${{ matrix.share == 1 }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
         if: ${{ inputs.build }}
         run: cargo build --workspace --locked
       - name: Tests
-        if: ${{ matrix.shares == 1 }}
+        if: ${{ matrix.shares == 1 && !inputs.weigh }}
         run: cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
-      # The same split as the msrv job's, below.
+      # The tests of this share, by the rule of the shared action, which the
+      # msrv job uses too. It is pinned by commit, as a workflow called from
+      # another repository checks out that one and not this.
       - name: Tests, this share
         if: ${{ matrix.shares > 1 }}
-        shell: bash
-        env:
-          SHARE: ${{ matrix.share }}
-          SHARES: ${{ matrix.shares }}
-          NO_FAIL_FAST: ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
-        run: |
-          cargo test --workspace --locked --tests -- --list --format terse > listed.txt
-          mapfile -t tests < <(sed -n 's/: test$//p' listed.txt \
-            | awk -v share="$SHARE" -v shares="$SHARES" '(NR - 1) % shares == share - 1')
-          echo "${#tests[@]} of $(grep -c ': test$' listed.txt) tests"
-          failed=0
-          if [ "${#tests[@]}" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --tests -- --exact "${tests[@]}" || failed=1
-          fi
-          libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
-          if [ "$SHARE" = 1 ] && [ "$libs" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --doc || failed=1
-          fi
-          exit "$failed"
+        uses: NoXerve/NoXerve-CI/.github/actions/test-share@47c8aeb5ded8c6eca9aaaa4b37fdb40d00e98ffd
+        with:
+          share: ${{ matrix.share }}
+          shares: ${{ matrix.shares }}
+          no-fail-fast: ${{ inputs.no-fail-fast }}
+          weigh: ${{ inputs.weigh }}
 
   wasm:
     name: Clippy (wasm32-wasip2)
@@ -273,17 +330,17 @@ jobs:
 
   # One run of every test with the oldest release can take longer than a
   # job may, so the tests run in shares side by side. Each share builds the
-  # same test programs and runs every third of their tests, in the order
-  # that the programs list them one after the other.
+  # same test programs and runs its third of their tests, by the rule of the
+  # shared action, and the doc tests run beside them.
   msrv:
-    name: Minimum supported Rust, share ${{ matrix.share }} of 3
-    if: ${{ inputs.msrv }}
+    name: Minimum supported Rust, ${{ matrix.part == 'doc' && 'doc tests' || format('share {0} of 3', matrix.part) }}
+    if: ${{ inputs.msrv && !inputs.weigh }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout }}
     strategy:
       fail-fast: false
       matrix:
-        share: [1, 2, 3]
+        part: ["1", "2", "3", doc]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -318,36 +375,26 @@ jobs:
         if: ${{ inputs.repository == '' }}
         with:
           shared-key: msrv
-          save-if: ${{ github.event_name != 'pull_request' && matrix.share == 1 }}
+          save-if: ${{ github.event_name != 'pull_request' && matrix.part == '1' }}
       - name: Build
+        if: ${{ matrix.part != 'doc' }}
         run: cargo build --workspace --all-targets --locked
-      # The tests' names, as the test programs list them one after the
-      # other; then the tests of this share, by their exact names, which
-      # every program takes as filters. A name that two programs list runs
-      # in both. Doc tests take no such filter by the name they list, so
-      # the first share runs them all.
+      # The tests of this share, by the rule of the shared action, as the
+      # test job runs its shares.
       - name: Tests, this share
-        shell: bash
-        env:
-          SHARE: ${{ matrix.share }}
-          SHARES: 3
-          NO_FAIL_FAST: ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }}
+        if: ${{ matrix.part != 'doc' }}
+        uses: NoXerve/NoXerve-CI/.github/actions/test-share@47c8aeb5ded8c6eca9aaaa4b37fdb40d00e98ffd
+        with:
+          share: ${{ matrix.part }}
+          shares: 3
+          no-fail-fast: ${{ inputs.no-fail-fast }}
+      - name: Doc tests
+        if: ${{ matrix.part == 'doc' }}
         run: |
-          cargo test --workspace --locked --tests -- --list --format terse > listed.txt
-          mapfile -t tests < <(sed -n 's/: test$//p' listed.txt \
-            | awk -v share="$SHARE" -v shares="$SHARES" '(NR - 1) % shares == share - 1')
-          echo "${#tests[@]} of $(grep -c ': test$' listed.txt) tests"
-          failed=0
-          if [ "${#tests[@]}" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --tests -- --exact "${tests[@]}" || failed=1
-          fi
           libs="$(cargo metadata --no-deps --format-version 1 --locked | jq '[.packages[].targets[].kind[] | select(. == "lib")] | length')"
-          if [ "$SHARE" = 1 ] && [ "$libs" -gt 0 ]; then
-            # shellcheck disable=SC2086
-            cargo test --workspace --locked $NO_FAIL_FAST --doc || failed=1
+          if [ "$libs" -gt 0 ]; then
+            cargo test --workspace --locked ${{ inputs.no-fail-fast && '--no-fail-fast' || '' }} --doc
           fi
-          exit "$failed"
 
   coverage:
     name: Coverage
