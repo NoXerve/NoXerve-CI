@@ -241,7 +241,7 @@ jobs:
       # another repository checks out that one and not this.
       - name: Tests, this share
         if: ${{ matrix.shares > 1 }}
-        uses: NoXerve/NoXerve-CI/.github/actions/test-share@39c21d11d8b5372917db7b681256e934c554d80f
+        uses: NoXerve/NoXerve-CI/.github/actions/test-share@09dec2dc195c36fec7531073b37bcef64333b497
         with:
           share: ${{ matrix.share }}
           shares: ${{ matrix.shares }}
@@ -377,7 +377,7 @@ jobs:
       # test job runs its shares.
       - name: Tests, this share
         if: ${{ matrix.part != 'doc' }}
-        uses: NoXerve/NoXerve-CI/.github/actions/test-share@39c21d11d8b5372917db7b681256e934c554d80f
+        uses: NoXerve/NoXerve-CI/.github/actions/test-share@09dec2dc195c36fec7531073b37bcef64333b497
         with:
           share: ${{ matrix.part }}
           shares: 3
