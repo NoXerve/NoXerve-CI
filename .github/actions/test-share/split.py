@@ -5,7 +5,8 @@ weights file of the tested repository, each line a test's seconds and its
 name, and prints the names of the tests of share `share` of `shares`, one to
 a line. Tests go longest first, a test with no weight counting as the median
 weight and, with no weights at all, as one second, ties by name, each to the
-share whose total is least so far, ties to the lowest share. So a split
+share whose total is least so far, ties to the lowest share. The tests the
+file does not name are printed, so a new heavy test is seen to need weighing. So a split
 depends only on the names and the committed file, never on an earlier run.
 """
 
@@ -30,6 +31,15 @@ def main() -> None:
         pass
     default = statistics.median(known.values()) if known else 1.0
     weight = {name: known.get(name, default) for name in names}
+    unweighed = [name for name in names if name not in known]
+    if unweighed:
+        print(
+            f"{len(unweighed)} tests the weights file does not name, each counted "
+            f"as the median of {default:.1f} seconds, to weigh again",
+            file=sys.stderr,
+        )
+        for name in unweighed:
+            print(f"  {name}", file=sys.stderr)
     totals = [0.0] * shares
     mine = []
     for name in sorted(names, key=lambda n: (-weight[n], n)):
